@@ -39,6 +39,12 @@ ConVar g_cvTeamMode;
 ConVar g_cvAllMaps;
 ConVar g_cvAnnounce;
 ConVar g_cvDelay;
+ConVar g_cvEverySaferoom;
+
+// Where FindGnomeEx() looks.
+#define GNOME_ANYWHERE  0
+#define GNOME_IN_LAST   1   // end saferoom
+#define GNOME_IN_FIRST  2   // start saferoom
 
 // Earned during the CURRENT map (promoted to "carry" when the next map loads).
 bool      g_bPendingEarned;
@@ -71,6 +77,7 @@ public void OnPluginStart()
 	g_cvAnnounce = CreateConVar("gnome_carry_announce",  "1",   "Announce in chat when a team gets the gnome to the saferoom / when he is respawned.", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_cvDelay    = CreateConVar("gnome_carry_delay",     "3.0", "Seconds after round start before checking/spawning the gnome (gives the game time to carry him over itself).", FCVAR_NOTIFY, true, 1.0, true, 30.0);
 
+	g_cvEverySaferoom = CreateConVar("gnome_carry_every_saferoom", "0", "0 = default: only respawn a carried-over gnome on Dark Carnival maps 3, 4 and 5.\n1 = spawn Gnome Chompski in the start saferoom of EVERY map/round, for everyone, regardless of carry-over.", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_cvBonus    = CreateConVar("gnome_carry_bonus",     "400", "Versus: campaign-score bonus for a team whose gnome is in the end saferoom when their half ends. 0 = off.", FCVAR_NOTIFY, true, 0.0);
 
 	AutoExecConfig(true, "l4d2_gnome_carryover");
@@ -276,7 +283,11 @@ public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
 		g_iBonus[1] = 0;
 	}
 
-	if (!g_cvEnable.BoolValue || !g_bCarryEarned || !IsGnomeMap())
+	if (!g_cvEnable.BoolValue)
+		return;
+
+	// Default: only a carried-over gnome, and only on Dark Carnival 3/4/5.
+	if (!g_cvEverySaferoom.BoolValue && (!g_bCarryEarned || !IsCarryChapter()))
 		return;
 
 	g_hSpawnTimer = CreateTimer(g_cvDelay.FloatValue, Timer_TrySpawn, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
@@ -291,14 +302,18 @@ public Action Timer_TrySpawn(Handle timer)
 	}
 
 	// Wrong team this half (Versus)? Nothing to do.
-	if (g_cvTeamMode.BoolValue && !CurrentSurvivorsEarnedIt())
+	bool every = g_cvEverySaferoom.BoolValue;
+	if (!every && g_cvTeamMode.BoolValue && !CurrentSurvivorsEarnedIt())
 	{
 		g_hSpawnTimer = null;
 		return Plugin_Stop;
 	}
 
-	// The game carried him over by itself - don't duplicate.
-	if (FindGnome(false) != -1)
+	// Already there (the game carried him over, or a map gnome sits in the
+	// start saferoom) - don't duplicate. In every-saferoom mode only a gnome
+	// in the start saferoom counts, so e.g. the Fairgrounds prize gnome
+	// elsewhere on the map doesn't block the spawn.
+	if (FindGnomeEx(every ? GNOME_IN_FIRST : GNOME_ANYWHERE) != -1)
 	{
 		g_hSpawnTimer = null;
 		return Plugin_Stop;
@@ -318,7 +333,9 @@ public Action Timer_TrySpawn(Handle timer)
 	pos[2] += 8.0;
 
 	if (SpawnGnome(pos) && g_cvAnnounce.BoolValue)
-		PrintToChatAll("\x04[Gnome]\x01 Gnome Chompski followed you to the next safe room.");
+		PrintToChatAll(every
+			? "\x04[Gnome]\x01 Gnome Chompski is waiting in the safe room."
+			: "\x04[Gnome]\x01 Gnome Chompski followed you to the next safe room.");
 
 	g_hSpawnTimer = null;
 	return Plugin_Stop;
@@ -355,6 +372,12 @@ bool SpawnGnome(const float pos[3])
  */
 int FindGnome(bool inLastCheckpoint)
 {
+	return FindGnomeEx(inLastCheckpoint ? GNOME_IN_LAST : GNOME_ANYWHERE);
+}
+
+/** @param where  GNOME_ANYWHERE, GNOME_IN_LAST (end saferoom) or GNOME_IN_FIRST (start saferoom). */
+int FindGnomeEx(int where)
+{
 	static const char classes[][] = { "weapon_gnome", "prop_physics" };
 
 	for (int k = 0; k < sizeof(classes); k++)
@@ -365,12 +388,15 @@ int FindGnome(bool inLastCheckpoint)
 			if (k == 1 && !ModelContains(ent, "gnome"))
 				continue;
 
-			if (!inLastCheckpoint)
+			if (where == GNOME_ANYWHERE)
 				return ent;
 
 			float pos[3];
 			GetGnomePosition(ent, pos);
-			if (L4D_IsPositionInLastCheckpoint(pos))
+
+			if (where == GNOME_IN_LAST && L4D_IsPositionInLastCheckpoint(pos))
+				return ent;
+			if (where == GNOME_IN_FIRST && L4D_IsPositionInFirstCheckpoint(pos))
 				return ent;
 		}
 	}
@@ -467,9 +493,22 @@ void GetSurvivorTeamLabel(char[] buffer, int maxlen)
 	strcopy(buffer, maxlen, flipped ? "Team B" : "Team A");
 }
 
-bool IsGnomeMap()
+/** Dark Carnival maps 3, 4 and 5: the only ones where a gnome can be carried in. */
+bool IsCarryChapter()
 {
 	if (g_cvAllMaps.BoolValue)
+		return true;
+
+	char map[64];
+	GetCurrentMap(map, sizeof(map));
+	return StrContains(map, "c2m3", false) == 0
+		|| StrContains(map, "c2m4", false) == 0
+		|| StrContains(map, "c2m5", false) == 0;
+}
+
+bool IsGnomeMap()
+{
+	if (g_cvAllMaps.BoolValue || g_cvEverySaferoom.BoolValue)
 		return true;
 
 	char map[64];
