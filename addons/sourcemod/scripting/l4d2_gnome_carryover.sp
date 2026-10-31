@@ -51,6 +51,12 @@ ArrayList g_CarryIds;
 Handle    g_hSpawnTimer;
 int       g_iSpawnTries;
 
+// Versus score bonus. Index 0 = first half (Team A), 1 = second half (Team B).
+ConVar    g_cvBonus;
+bool      g_bSecondHalf;
+bool      g_bBonusEvaluated[2];
+int       g_iBonus[2];
+
 /* ------------------------------------------------------------------ */
 /*  Setup                                                              */
 /* ------------------------------------------------------------------ */
@@ -64,6 +70,8 @@ public void OnPluginStart()
 	g_cvAllMaps  = CreateConVar("gnome_carry_all_maps",  "0",   "0 = only Dark Carnival (c2m*) maps. 1 = any map (for custom campaigns).", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_cvAnnounce = CreateConVar("gnome_carry_announce",  "1",   "Announce in chat when a team gets the gnome to the saferoom / when he is respawned.", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_cvDelay    = CreateConVar("gnome_carry_delay",     "3.0", "Seconds after round start before checking/spawning the gnome (gives the game time to carry him over itself).", FCVAR_NOTIFY, true, 1.0, true, 30.0);
+
+	g_cvBonus    = CreateConVar("gnome_carry_bonus",     "400", "Versus: campaign-score bonus for a team whose gnome is in the end saferoom when their half ends. 0 = off.", FCVAR_NOTIFY, true, 0.0);
 
 	AutoExecConfig(true, "l4d2_gnome_carryover");
 
@@ -81,6 +89,7 @@ public void OnPluginStart()
 public void OnMapStart()
 {
 	PrecacheModel(GNOME_MODEL, true);
+	ResetBonus();
 
 	char map[64];
 	GetCurrentMap(map, sizeof(map));
@@ -122,7 +131,85 @@ public void OnMapEnd()
 
 public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
 {
+	EvaluateBonus(g_bSecondHalf);
 	RecordGnome();
+}
+
+/* ------------------------------------------------------------------ */
+/*  Versus campaign-score bonus                                        */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Called when a Versus half ends. If the gnome is in the end saferoom (with
+ * a living survivor), the team that was survivor this half gets the bonus.
+ * Idempotent per half, so round_end and the score forward can both call it.
+ */
+void EvaluateBonus(bool secondHalf)
+{
+	if (!g_cvEnable.BoolValue || g_cvBonus.IntValue <= 0 || !IsVersusLike())
+		return;
+
+	int idx = view_as<int>(secondHalf);
+	if (g_bBonusEvaluated[idx])
+		return;
+	g_bBonusEvaluated[idx] = true;
+
+	if (!IsGnomeInEndSaferoom())
+		return;
+
+	g_iBonus[idx] = g_cvBonus.IntValue;
+
+	if (g_cvAnnounce.BoolValue)
+		PrintToChatAll("\x04[Gnome]\x01 Gnome Chompski is in the safe room! %s earns +%d points.",
+			secondHalf ? "Team B" : "Team A", g_iBonus[idx]);
+}
+
+// Fired by left4dhooks when CTerrorGameRules::SetCampaignScores is called
+// (after the 2nd half). scoreA/scoreB are by reference; Plugin_Changed commits them.
+public Action L4D_OnSetCampaignScores(int &scoreA, int &scoreB)
+{
+	// Fallback in case this fires before round_end for the second half.
+	EvaluateBonus(true);
+
+	if (g_iBonus[0] == 0 && g_iBonus[1] == 0)
+		return Plugin_Continue;
+
+	scoreA += g_iBonus[0];
+	scoreB += g_iBonus[1];
+
+	PrintToChatAll("\x04[Gnome]\x01 Applied gnome bonus - Team A: +%d, Team B: +%d", g_iBonus[0], g_iBonus[1]);
+
+	ResetBonus();
+	return Plugin_Changed;
+}
+
+void ResetBonus()
+{
+	g_bBonusEvaluated[0] = false;
+	g_bBonusEvaluated[1] = false;
+	g_iBonus[0] = 0;
+	g_iBonus[1] = 0;
+}
+
+/** True if a gnome is in the END saferoom and a living survivor is there too. */
+bool IsGnomeInEndSaferoom()
+{
+	if (FindGnome(true) == -1)
+		return false;
+
+	// Require at least one living survivor in the end saferoom so a wipe
+	// with a gnome lying around doesn't count.
+	for (int c = 1; c <= MaxClients; c++)
+	{
+		if (!IsSurvivorAlive(c))
+			continue;
+
+		float pos[3];
+		GetClientAbsOrigin(c, pos);
+		if (L4D_IsPositionInLastCheckpoint(pos))
+			return true;
+	}
+	return false;
 }
 
 public void Event_MapTransition(Event event, const char[] name, bool dontBroadcast)
@@ -138,27 +225,7 @@ void RecordGnome()
 	if (L4D_IsMissionFinalMap()) // no "next map" after the finale
 		return;
 
-	int gnome = FindGnome(true);
-	if (gnome == -1)
-		return;
-
-	// Require at least one living survivor in the end saferoom so a wipe
-	// with a gnome lying around doesn't count.
-	bool anyoneInside = false;
-	for (int c = 1; c <= MaxClients; c++)
-	{
-		if (!IsSurvivorAlive(c))
-			continue;
-
-		float pos[3];
-		GetClientAbsOrigin(c, pos);
-		if (L4D_IsPositionInLastCheckpoint(pos))
-		{
-			anyoneInside = true;
-			break;
-		}
-	}
-	if (!anyoneInside)
+	if (!IsGnomeInEndSaferoom())
 		return;
 
 	// Record the human survivors as "the team that earned it".
@@ -197,6 +264,17 @@ public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
 {
 	delete g_hSpawnTimer;
 	g_iSpawnTries = 0;
+
+	// Which half is this? Cached now because the flag may already have
+	// flipped by the time round_end fires.
+	g_bSecondHalf = IsVersusLike() && view_as<bool>(GameRules_GetProp("m_bInSecondHalfOfRound"));
+	if (!g_bSecondHalf)
+		ResetBonus(); // new map: clear both halves
+	else
+	{
+		g_bBonusEvaluated[1] = false;
+		g_iBonus[1] = 0;
+	}
 
 	if (!g_cvEnable.BoolValue || !g_bCarryEarned || !IsGnomeMap())
 		return;
