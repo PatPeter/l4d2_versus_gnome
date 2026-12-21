@@ -3,5 +3,6 @@
 !addons/sourcemod/
 !addons/sourcemod/scripting/
 !addons/sourcemod/scripting/l4d2_versus_gnome.sp
+!build.sh
 !README.md
 !.gitignore
