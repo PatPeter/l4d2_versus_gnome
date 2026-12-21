@@ -2,6 +2,6 @@
 !addons/
 !addons/sourcemod/
 !addons/sourcemod/scripting/
-!addons/sourcemod/scripting/l4d2_finale_escape_bonus.sp
+!addons/sourcemod/scripting/l4d2_versus_gnome.sp
 !README.md
 !.gitignore

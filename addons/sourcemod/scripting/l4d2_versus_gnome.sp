@@ -27,7 +27,7 @@
 
 public Plugin myinfo =
 {
-	name        = "[L4D2] Gnome Chompski Carryover",
+	name        = "[L4D2] Versus Gnome",
 	author      = "Claude",
 	description = "Tracks which team brought Gnome Chompski to the saferoom and respawns him next round/map",
 	version     = PLUGIN_VERSION,
@@ -69,7 +69,7 @@ int       g_iBonus[2];
 
 public void OnPluginStart()
 {
-	CreateConVar("l4d2_gnome_carryover_version", PLUGIN_VERSION, "Plugin version", FCVAR_NOTIFY | FCVAR_DONTRECORD);
+	CreateConVar("l4d2_versus_gnome_version", PLUGIN_VERSION, "Plugin version", FCVAR_NOTIFY | FCVAR_DONTRECORD);
 
 	g_cvEnable   = CreateConVar("gnome_carry_enable",    "1",   "Enable the plugin.", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_cvTeamMode = CreateConVar("gnome_carry_team_mode", "1",   "0 = spawn the gnome for whoever is survivor next round.\n1 = only if the current survivors include a player from the team that earned it (Versus).", FCVAR_NOTIFY, true, 0.0, true, 1.0);
@@ -80,7 +80,7 @@ public void OnPluginStart()
 	g_cvEverySaferoom = CreateConVar("gnome_carry_every_saferoom", "0", "0 = default: only respawn a carried-over gnome on Dark Carnival maps 3, 4 and 5.\n1 = spawn Gnome Chompski in the start saferoom of EVERY map/round, for everyone, regardless of carry-over.", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_cvBonus    = CreateConVar("gnome_carry_bonus",     "400", "Versus: campaign-score bonus for a team whose gnome is in the end saferoom when their half ends. 0 = off.", FCVAR_NOTIFY, true, 0.0);
 
-	AutoExecConfig(true, "l4d2_gnome_carryover");
+	AutoExecConfig(true, "l4d2_versus_gnome");
 
 	g_PendingIds = new ArrayList(ByteCountToCells(32));
 	g_CarryIds   = new ArrayList(ByteCountToCells(32));
