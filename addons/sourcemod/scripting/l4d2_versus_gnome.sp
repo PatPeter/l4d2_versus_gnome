@@ -39,7 +39,7 @@ ConVar g_cvTeamMode;
 ConVar g_cvSpawnFirstMap;
 ConVar g_cvAnnounce;
 ConVar g_cvDelay;
-ConVar g_cvEverySaferoom;
+ConVar g_cvSpawnAfterWin;
 
 // l4d2_versus_gnome_announce values (same as l4d2_finale_escape_bonus's display ConVar).
 #define ANNOUNCE_NONE              0 // server console only
@@ -64,7 +64,7 @@ bool      g_bCarryEarned;
 ArrayList g_CarryIds;
 
 Handle    g_hSpawnTimer;
-bool      g_bFreeGnome; // this round spawns a gnome for everyone (every_saferoom, or map 1 with spawn_first_map)
+bool      g_bFreeGnome; // this round spawns a gnome for everyone (map 1 with spawn_first_map)
 int       g_iSpawnTries;
 
 // Versus score bonus. Index 0 = first half (Team A), 1 = second half (Team B).
@@ -81,11 +81,11 @@ public void OnPluginStart()
 {
 	g_cvEnable   = CreateConVar("l4d2_versus_gnome_enable",    "1",   "Enable the plugin.", FCVAR_NONE, true, 0.0, true, 1.0);
 	g_cvTeamMode = CreateConVar("l4d2_versus_gnome_team_mode", "1",   "0 = spawn the gnome for whoever is survivor next round.\n1 = only if the current survivors include a player from the team that earned it (Versus).", FCVAR_NONE, true, 0.0, true, 1.0);
-	g_cvSpawnFirstMap = CreateConVar("l4d2_versus_gnome_spawn_first_map", "0", "0 = only Dark Carnival, where the gnome is won at c2m2: a gnome brought to the end saferoom respawns on c2m3, c2m4 and c2m5.\n1 = every campaign, Dark Carnival included: a gnome spawns in the start saferoom of each campaign's first map, and a gnome brought to the end saferoom respawns on the next map.", FCVAR_NONE, true, 0.0, true, 1.0);
+	g_cvSpawnFirstMap = CreateConVar("l4d2_versus_gnome_spawn_first_map", "0", "0 = only Dark Carnival, where the gnome is won at c2m2: a gnome brought to the end saferoom respawns on c2m3, c2m4 and c2m5.\n1 = every campaign, Dark Carnival included: a gnome spawns in the start saferoom of each campaign's first map, and (with spawn_after_win) a gnome brought to the end saferoom respawns on the next map.", FCVAR_NONE, true, 0.0, true, 1.0);
 	g_cvAnnounce = CreateConVar("l4d2_versus_gnome_announce",  "1",   "Where to show the gnome messages (always logged to server console). 0 = nowhere, 1 = all chat, 2 = current survivors' chat + infected team's consoles, 3 = client consoles only, 4 = all chat + client consoles.", FCVAR_NONE, true, 0.0, true, 4.0);
 	g_cvDelay    = CreateConVar("l4d2_versus_gnome_delay",     "3.0", "Seconds after round start before checking/spawning the gnome (gives the game time to carry him over itself).", FCVAR_NONE, true, 1.0, true, 30.0);
 
-	g_cvEverySaferoom = CreateConVar("l4d2_versus_gnome_every_saferoom", "0", "0 = default: only respawn a carried-over gnome on Dark Carnival maps 3, 4 and 5.\n1 = spawn Gnome Chompski in the start saferoom of EVERY map/round, for everyone, regardless of carry-over.", FCVAR_NONE, true, 0.0, true, 1.0);
+	g_cvSpawnAfterWin = CreateConVar("l4d2_versus_gnome_spawn_after_win", "1", "1 = when a team brings the gnome into the end saferoom, spawn a gnome for that team in the next map's start saferoom (carry-over).\n0 = no carry-over: the gnome only comes from the first map (spawn_first_map) or the Dark Carnival prize.", FCVAR_NONE, true, 0.0, true, 1.0);
 	g_cvBonus    = CreateConVar("l4d2_versus_gnome_bonus",     "400", "Versus: campaign-score bonus for a team whose gnome is in the end saferoom when their half ends. 0 = off.", FCVAR_NONE, true, 0.0);
 
 	AutoExecConfig(true, "l4d2_versus_gnome");
@@ -290,13 +290,13 @@ public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
 	if (!g_cvEnable.BoolValue)
 		return;
 
-	// A gnome for everyone: every saferoom, or the first map of a campaign
-	// with spawn_first_map (otherwise there would be no gnome to carry over).
-	g_bFreeGnome = g_cvEverySaferoom.BoolValue
-		|| (g_cvSpawnFirstMap.BoolValue && L4D_IsFirstMapInScenario());
+	// A gnome for everyone on the first map of a campaign with spawn_first_map
+	// (otherwise there would be no gnome to carry over).
+	g_bFreeGnome = g_cvSpawnFirstMap.BoolValue && L4D_IsFirstMapInScenario();
 
-	// Otherwise only a carried-over gnome, and (without spawn_first_map) only on Dark Carnival 3/4/5.
-	if (!g_bFreeGnome && (!g_bCarryEarned || !IsCarryChapter()))
+	// Otherwise only a carried-over gnome (spawn_after_win), and without
+	// spawn_first_map only on Dark Carnival 3/4/5.
+	if (!g_bFreeGnome && (!g_cvSpawnAfterWin.BoolValue || !g_bCarryEarned || !IsCarryChapter()))
 		return;
 
 	g_hSpawnTimer = CreateTimer(g_cvDelay.FloatValue, Timer_TrySpawn, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
@@ -571,7 +571,7 @@ bool IsCarryChapter()
 
 bool IsGnomeMap()
 {
-	if (g_cvSpawnFirstMap.BoolValue || g_cvEverySaferoom.BoolValue)
+	if (g_cvSpawnFirstMap.BoolValue)
 		return true;
 
 	char map[64];
