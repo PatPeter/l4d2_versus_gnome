@@ -69,8 +69,6 @@ int       g_iBonus[2];
 
 public void OnPluginStart()
 {
-	CreateConVar("l4d2_versus_gnome_version", PLUGIN_VERSION, "Plugin version", FCVAR_DONTRECORD);
-
 	g_cvEnable   = CreateConVar("l4d2_versus_gnome_enable",    "1",   "Enable the plugin.", FCVAR_NONE, true, 0.0, true, 1.0);
 	g_cvTeamMode = CreateConVar("l4d2_versus_gnome_team_mode", "1",   "0 = spawn the gnome for whoever is survivor next round.\n1 = only if the current survivors include a player from the team that earned it (Versus).", FCVAR_NONE, true, 0.0, true, 1.0);
 	g_cvAllMaps  = CreateConVar("l4d2_versus_gnome_all_maps",  "0",   "0 = only Dark Carnival (c2m*) maps. 1 = any map (for custom campaigns).", FCVAR_NONE, true, 0.0, true, 1.0);
