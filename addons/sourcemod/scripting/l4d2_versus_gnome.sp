@@ -69,16 +69,16 @@ int       g_iBonus[2];
 
 public void OnPluginStart()
 {
-	CreateConVar("l4d2_versus_gnome_version", PLUGIN_VERSION, "Plugin version", FCVAR_NOTIFY | FCVAR_DONTRECORD);
+	CreateConVar("l4d2_versus_gnome_version", PLUGIN_VERSION, "Plugin version", FCVAR_DONTRECORD);
 
-	g_cvEnable   = CreateConVar("l4d2_versus_gnome_enable",    "1",   "Enable the plugin.", FCVAR_NOTIFY, true, 0.0, true, 1.0);
-	g_cvTeamMode = CreateConVar("l4d2_versus_gnome_team_mode", "1",   "0 = spawn the gnome for whoever is survivor next round.\n1 = only if the current survivors include a player from the team that earned it (Versus).", FCVAR_NOTIFY, true, 0.0, true, 1.0);
-	g_cvAllMaps  = CreateConVar("l4d2_versus_gnome_all_maps",  "0",   "0 = only Dark Carnival (c2m*) maps. 1 = any map (for custom campaigns).", FCVAR_NOTIFY, true, 0.0, true, 1.0);
-	g_cvAnnounce = CreateConVar("l4d2_versus_gnome_announce",  "1",   "Announce in chat when a team gets the gnome to the saferoom / when he is respawned.", FCVAR_NOTIFY, true, 0.0, true, 1.0);
-	g_cvDelay    = CreateConVar("l4d2_versus_gnome_delay",     "3.0", "Seconds after round start before checking/spawning the gnome (gives the game time to carry him over itself).", FCVAR_NOTIFY, true, 1.0, true, 30.0);
+	g_cvEnable   = CreateConVar("l4d2_versus_gnome_enable",    "1",   "Enable the plugin.", FCVAR_NONE, true, 0.0, true, 1.0);
+	g_cvTeamMode = CreateConVar("l4d2_versus_gnome_team_mode", "1",   "0 = spawn the gnome for whoever is survivor next round.\n1 = only if the current survivors include a player from the team that earned it (Versus).", FCVAR_NONE, true, 0.0, true, 1.0);
+	g_cvAllMaps  = CreateConVar("l4d2_versus_gnome_all_maps",  "0",   "0 = only Dark Carnival (c2m*) maps. 1 = any map (for custom campaigns).", FCVAR_NONE, true, 0.0, true, 1.0);
+	g_cvAnnounce = CreateConVar("l4d2_versus_gnome_announce",  "1",   "Announce in chat when a team gets the gnome to the saferoom / when he is respawned.", FCVAR_NONE, true, 0.0, true, 1.0);
+	g_cvDelay    = CreateConVar("l4d2_versus_gnome_delay",     "3.0", "Seconds after round start before checking/spawning the gnome (gives the game time to carry him over itself).", FCVAR_NONE, true, 1.0, true, 30.0);
 
-	g_cvEverySaferoom = CreateConVar("l4d2_versus_gnome_every_saferoom", "0", "0 = default: only respawn a carried-over gnome on Dark Carnival maps 3, 4 and 5.\n1 = spawn Gnome Chompski in the start saferoom of EVERY map/round, for everyone, regardless of carry-over.", FCVAR_NOTIFY, true, 0.0, true, 1.0);
-	g_cvBonus    = CreateConVar("l4d2_versus_gnome_bonus",     "400", "Versus: campaign-score bonus for a team whose gnome is in the end saferoom when their half ends. 0 = off.", FCVAR_NOTIFY, true, 0.0);
+	g_cvEverySaferoom = CreateConVar("l4d2_versus_gnome_every_saferoom", "0", "0 = default: only respawn a carried-over gnome on Dark Carnival maps 3, 4 and 5.\n1 = spawn Gnome Chompski in the start saferoom of EVERY map/round, for everyone, regardless of carry-over.", FCVAR_NONE, true, 0.0, true, 1.0);
+	g_cvBonus    = CreateConVar("l4d2_versus_gnome_bonus",     "400", "Versus: campaign-score bonus for a team whose gnome is in the end saferoom when their half ends. 0 = off.", FCVAR_NONE, true, 0.0);
 
 	AutoExecConfig(true, "l4d2_versus_gnome");
 
