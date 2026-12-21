@@ -41,6 +41,15 @@ ConVar g_cvAnnounce;
 ConVar g_cvDelay;
 ConVar g_cvEverySaferoom;
 
+// l4d2_versus_gnome_announce values (same as l4d2_finale_escape_bonus's display ConVar).
+#define ANNOUNCE_NONE              0 // server console only
+#define ANNOUNCE_CHAT              1 // all chat
+#define ANNOUNCE_SURVIVORS         2 // chat to the current survivors, console to the infected
+#define ANNOUNCE_CONSOLE           3 // client consoles only
+#define ANNOUNCE_CHAT_AND_CONSOLE  4 // all chat + client consoles
+
+#define TEAM_INFECTED    3
+
 // Where FindGnomeEx() looks.
 #define GNOME_ANYWHERE  0
 #define GNOME_IN_LAST   1   // end saferoom
@@ -72,7 +81,7 @@ public void OnPluginStart()
 	g_cvEnable   = CreateConVar("l4d2_versus_gnome_enable",    "1",   "Enable the plugin.", FCVAR_NONE, true, 0.0, true, 1.0);
 	g_cvTeamMode = CreateConVar("l4d2_versus_gnome_team_mode", "1",   "0 = spawn the gnome for whoever is survivor next round.\n1 = only if the current survivors include a player from the team that earned it (Versus).", FCVAR_NONE, true, 0.0, true, 1.0);
 	g_cvAllMaps  = CreateConVar("l4d2_versus_gnome_all_maps",  "0",   "0 = only Dark Carnival (c2m*) maps. 1 = any map (for custom campaigns).", FCVAR_NONE, true, 0.0, true, 1.0);
-	g_cvAnnounce = CreateConVar("l4d2_versus_gnome_announce",  "1",   "Announce in chat when a team gets the gnome to the saferoom / when he is respawned.", FCVAR_NONE, true, 0.0, true, 1.0);
+	g_cvAnnounce = CreateConVar("l4d2_versus_gnome_announce",  "1",   "Where to show the gnome messages (always logged to server console). 0 = nowhere, 1 = all chat, 2 = current survivors' chat + infected team's consoles, 3 = client consoles only, 4 = all chat + client consoles.", FCVAR_NONE, true, 0.0, true, 4.0);
 	g_cvDelay    = CreateConVar("l4d2_versus_gnome_delay",     "3.0", "Seconds after round start before checking/spawning the gnome (gives the game time to carry him over itself).", FCVAR_NONE, true, 1.0, true, 30.0);
 
 	g_cvEverySaferoom = CreateConVar("l4d2_versus_gnome_every_saferoom", "0", "0 = default: only respawn a carried-over gnome on Dark Carnival maps 3, 4 and 5.\n1 = spawn Gnome Chompski in the start saferoom of EVERY map/round, for everyone, regardless of carry-over.", FCVAR_NONE, true, 0.0, true, 1.0);
@@ -164,9 +173,8 @@ void EvaluateBonus(bool secondHalf)
 
 	g_iBonus[idx] = g_cvBonus.IntValue;
 
-	if (g_cvAnnounce.BoolValue)
-		PrintToChatAll("\x04[Gnome]\x01 Gnome Chompski is in the safe room! %s earns +%d points.",
-			secondHalf ? "Team B" : "Team A", g_iBonus[idx]);
+	ShowMessage("\x04[Gnome]\x01 Gnome Chompski is in the safe room! %s earns +%d points.",
+		secondHalf ? "Team B" : "Team A", g_iBonus[idx]);
 }
 
 // Fired by left4dhooks when CTerrorGameRules::SetCampaignScores is called
@@ -182,7 +190,7 @@ public Action L4D_OnSetCampaignScores(int &scoreA, int &scoreB)
 	scoreA += g_iBonus[0];
 	scoreB += g_iBonus[1];
 
-	PrintToChatAll("\x04[Gnome]\x01 Applied gnome bonus - Team A: +%d, Team B: +%d", g_iBonus[0], g_iBonus[1]);
+	ShowMessage("\x04[Gnome]\x01 Applied gnome bonus - Team A: +%d, Team B: +%d", g_iBonus[0], g_iBonus[1]);
 
 	ResetBonus();
 	return Plugin_Changed;
@@ -250,12 +258,9 @@ void RecordGnome()
 			g_PendingIds.PushString(id);
 	}
 
-	if (g_cvAnnounce.BoolValue)
-	{
-		char label[32];
-		GetSurvivorTeamLabel(label, sizeof(label));
-		PrintToChatAll("\x04[Gnome]\x01 %s got Gnome Chompski to the safe room!", label);
-	}
+	char label[32];
+	GetSurvivorTeamLabel(label, sizeof(label));
+	ShowMessage("\x04[Gnome]\x01 %s got Gnome Chompski to the safe room!", label);
 
 	LogMessage("Gnome reached the end saferoom (%s). New record: %s, tracked humans: %d",
 		IsVersusLike() ? "versus" : "coop", wasNew ? "yes" : "no (already recorded)", g_PendingIds.Length);
@@ -330,8 +335,8 @@ public Action Timer_TrySpawn(Handle timer)
 	pos[1] += fwd[1] * 48.0;
 	pos[2] += 8.0;
 
-	if (SpawnGnome(pos) && g_cvAnnounce.BoolValue)
-		PrintToChatAll(every
+	if (SpawnGnome(pos))
+		ShowMessage(every
 			? "\x04[Gnome]\x01 Gnome Chompski is waiting in the safe room."
 			: "\x04[Gnome]\x01 Gnome Chompski followed you to the next safe room.");
 
@@ -489,6 +494,60 @@ void GetSurvivorTeamLabel(char[] buffer, int maxlen)
 
 	bool flipped = view_as<bool>(GameRules_GetProp("m_bAreTeamsFlipped"));
 	strcopy(buffer, maxlen, flipped ? "Team B" : "Team A");
+}
+
+/**
+ * Shows a gnome message where l4d2_versus_gnome_announce says, and always logs
+ * it to the server console. Chat gets the colored text, consoles a plain copy.
+ */
+void ShowMessage(const char[] format, any ...)
+{
+	char message[254];
+	VFormat(message, sizeof(message), format, 2);
+
+	char plain[254];
+	strcopy(plain, sizeof(plain), message);
+	StripChatColors(plain, sizeof(plain));
+	PrintToServer("%s", plain);
+
+	switch (g_cvAnnounce.IntValue)
+	{
+		case ANNOUNCE_CHAT:
+			PrintToChatAll("%s", message);
+
+		case ANNOUNCE_SURVIVORS:
+		{
+			for (int i = 1; i <= MaxClients; i++)
+			{
+				if (!IsClientInGame(i) || IsFakeClient(i))
+					continue;
+
+				int team = GetClientTeam(i);
+				if (team == TEAM_SURVIVOR)
+					PrintToChat(i, "%s", message);
+				else if (team == TEAM_INFECTED)
+					PrintToConsole(i, "%s", plain);
+			}
+		}
+
+		case ANNOUNCE_CONSOLE:
+			PrintToConsoleAll("%s", plain);
+
+		case ANNOUNCE_CHAT_AND_CONSOLE:
+		{
+			PrintToChatAll("%s", message);
+			PrintToConsoleAll("%s", plain);
+		}
+	}
+}
+
+// Removes L4D2 chat color codes so a message reads cleanly in a console.
+void StripChatColors(char[] buffer, int maxlen)
+{
+	ReplaceString(buffer, maxlen, "\x01", "");
+	ReplaceString(buffer, maxlen, "\x03", "");
+	ReplaceString(buffer, maxlen, "\x04", "");
+	ReplaceString(buffer, maxlen, "\x05", "");
 }
 
 /** Dark Carnival maps 3, 4 and 5: the only ones where a gnome can be carried in. */
