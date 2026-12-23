@@ -58,6 +58,7 @@ ConVar g_cvSpawnAfterWin;
 // Earned during the CURRENT map (promoted to "carry" when the next map loads).
 bool      g_bPendingEarned;
 ArrayList g_PendingIds;
+bool      g_bRecordedThisRound; // round_end fires several times per half; record/announce once
 
 // Earned on the PREVIOUS map (used to decide who gets a gnome now).
 bool      g_bCarryEarned;
@@ -233,7 +234,7 @@ public void Event_MapTransition(Event event, const char[] name, bool dontBroadca
 
 void RecordGnome()
 {
-	if (!g_cvEnable.BoolValue || !IsGnomeMap())
+	if (g_bRecordedThisRound || !g_cvEnable.BoolValue || !IsGnomeMap())
 		return;
 
 	if (L4D_IsMissionFinalMap()) // no "next map" after the finale
@@ -241,6 +242,8 @@ void RecordGnome()
 
 	if (!IsGnomeInEndSaferoom())
 		return;
+
+	g_bRecordedThisRound = true;
 
 	// Record the human survivors as "the team that earned it".
 	bool wasNew = !g_bPendingEarned;
@@ -275,6 +278,7 @@ public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
 {
 	delete g_hSpawnTimer;
 	g_iSpawnTries = 0;
+	g_bRecordedThisRound = false;
 
 	// Which half is this? Cached now because the flag may already have
 	// flipped by the time round_end fires.
