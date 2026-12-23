@@ -41,10 +41,10 @@ ConVar g_cvAnnounce;
 ConVar g_cvDelay;
 ConVar g_cvSpawnAfterWin;
 
-// l4d2_versus_gnome_announce values (same as l4d2_finale_escape_bonus's display ConVar).
+// l4d2_versus_gnome_announce values (same as finale_escape_bonus_catchup_display).
 #define ANNOUNCE_NONE              0 // server console only
 #define ANNOUNCE_CHAT              1 // all chat
-#define ANNOUNCE_SURVIVORS         2 // chat to the current survivors, console to the infected
+#define ANNOUNCE_LOSING_TEAM       2 // applied bonus: chat to the losing team, console to the winning team; the rest: consoles
 #define ANNOUNCE_CONSOLE           3 // client consoles only
 #define ANNOUNCE_CHAT_AND_CONSOLE  4 // all chat + client consoles
 
@@ -91,7 +91,7 @@ public void OnPluginStart()
 	g_cvEnable   = CreateConVar("l4d2_versus_gnome_enable",    "1",   "Enable the plugin.", FCVAR_NONE, true, 0.0, true, 1.0);
 	g_cvTeamMode = CreateConVar("l4d2_versus_gnome_team_mode", "1",   "0 = spawn the gnome for whoever is survivor next round.\n1 = only if the current survivors include a player from the team that earned it (Versus).", FCVAR_NONE, true, 0.0, true, 1.0);
 	g_cvSpawnFirstMap = CreateConVar("l4d2_versus_gnome_spawn_first_map", "0", "0 = only Dark Carnival, where the gnome is won at c2m2: a gnome brought to the end saferoom respawns on c2m3, c2m4 and c2m5.\n1 = every campaign, Dark Carnival included: a gnome spawns in the start saferoom of each campaign's first map, and (with spawn_after_win) a gnome brought to the end saferoom respawns on the next map.", FCVAR_NONE, true, 0.0, true, 1.0);
-	g_cvAnnounce = CreateConVar("l4d2_versus_gnome_announce",  "1",   "Where to show the gnome messages (always logged to server console). 0 = nowhere, 1 = all chat, 2 = current survivors' chat + infected team's consoles, 3 = client consoles only, 4 = all chat + client consoles.", FCVAR_NONE, true, 0.0, true, 4.0);
+	g_cvAnnounce = CreateConVar("l4d2_versus_gnome_announce",  "1",   "Where to show the gnome messages (always logged to server console). 0 = nowhere, 1 = all chat, 2 = applied bonus at the end of the map in the losing team's chat + winning team's consoles, all other messages in client consoles only, 3 = client consoles only, 4 = all chat + client consoles.", FCVAR_NONE, true, 0.0, true, 4.0);
 	g_cvDelay    = CreateConVar("l4d2_versus_gnome_delay",     "3.0", "Seconds after round start before checking/spawning the gnome (gives the game time to carry him over itself).", FCVAR_NONE, true, 1.0, true, 30.0);
 
 	g_cvSpawnAfterWin = CreateConVar("l4d2_versus_gnome_spawn_after_win", "1", "1 = when a team brings the gnome into the end saferoom, spawn a gnome for that team in the next map's start saferoom (carry-over).\n0 = no carry-over: the gnome only comes from the first map (spawn_first_map) or the Dark Carnival prize.", FCVAR_NONE, true, 0.0, true, 1.0);
@@ -219,7 +219,7 @@ public void L4D2_OnEndVersusModeRound_Post()
 	scores[1] += g_iBonus[1];
 	L4D2_SetVersusCampaignScores(scores);
 
-	ShowMessage("\x04[Gnome]\x01 Applied gnome bonus - Team A: +%d, Team B: +%d", g_iBonus[0], g_iBonus[1]);
+	ShowAppliedBonus(scores[0], scores[1]);
 }
 
 void ResetBonus()
@@ -534,6 +534,8 @@ void GetSurvivorTeamLabel(char[] buffer, int maxlen)
 /**
  * Shows a gnome message where l4d2_versus_gnome_announce says, and always logs
  * it to the server console. Chat gets the colored text, consoles a plain copy.
+ * There is no losing team for these messages, so the losing-team mode sends them
+ * to client consoles only.
  */
 void ShowMessage(const char[] format, any ...)
 {
@@ -550,22 +552,7 @@ void ShowMessage(const char[] format, any ...)
 		case ANNOUNCE_CHAT:
 			PrintToChatAll("%s", message);
 
-		case ANNOUNCE_SURVIVORS:
-		{
-			for (int i = 1; i <= MaxClients; i++)
-			{
-				if (!IsClientInGame(i) || IsFakeClient(i))
-					continue;
-
-				int team = GetClientTeam(i);
-				if (team == TEAM_SURVIVOR)
-					PrintToChat(i, "%s", message);
-				else if (team == TEAM_INFECTED)
-					PrintToConsole(i, "%s", plain);
-			}
-		}
-
-		case ANNOUNCE_CONSOLE:
+		case ANNOUNCE_LOSING_TEAM, ANNOUNCE_CONSOLE:
 			PrintToConsoleAll("%s", plain);
 
 		case ANNOUNCE_CHAT_AND_CONSOLE:
@@ -574,6 +561,49 @@ void ShowMessage(const char[] format, any ...)
 			PrintToConsoleAll("%s", plain);
 		}
 	}
+}
+
+/**
+ * Announces the applied bonus at the end of the map. In the losing-team mode the
+ * losing team gets it in chat, prefixed like say_team, and the winning team in
+ * their consoles; a tie goes to consoles only.
+ * @param scoreA, scoreB  campaign scores including the bonus.
+ */
+void ShowAppliedBonus(int scoreA, int scoreB)
+{
+	char message[254];
+	Format(message, sizeof(message), "\x04[Gnome]\x01 Applied gnome bonus - Team A: +%d, Team B: +%d", g_iBonus[0], g_iBonus[1]);
+
+	if (g_cvAnnounce.IntValue != ANNOUNCE_LOSING_TEAM || scoreA == scoreB)
+	{
+		ShowMessage("%s", message);
+		return;
+	}
+
+	char plain[254];
+	strcopy(plain, sizeof(plain), message);
+	StripChatColors(plain, sizeof(plain));
+	PrintToServer("%s", plain);
+
+	int losingTeam = GetPhysicalTeam(scoreA < scoreB ? 0 : 1);
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (!IsClientInGame(i) || IsFakeClient(i))
+			continue;
+
+		int team = GetClientTeam(i);
+		if (team == losingTeam)
+			PrintToChat(i, "\x01%s %s", losingTeam == TEAM_SURVIVOR ? "(Survivors)" : "(Infected)", message);
+		else if (team == TEAM_SURVIVOR || team == TEAM_INFECTED)
+			PrintToConsole(i, "%s", plain);
+	}
+}
+
+/** Maps a logical team (0 = Team A, 1 = Team B) to TEAM_SURVIVOR or TEAM_INFECTED. */
+int GetPhysicalTeam(int logicalTeam)
+{
+	bool flipped = view_as<bool>(GameRules_GetProp("m_bAreTeamsFlipped"));
+	return (logicalTeam == 0) == flipped ? TEAM_INFECTED : TEAM_SURVIVOR;
 }
 
 // Removes L4D2 chat color codes so a message reads cleanly in a console.
