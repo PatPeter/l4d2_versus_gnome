@@ -73,10 +73,18 @@ ConVar    g_cvBonus;
 bool      g_bSecondHalf;
 bool      g_bBonusEvaluated[2];
 int       g_iBonus[2];
+bool      g_bBonusApplied; // already added to the campaign scores this map
+bool      g_bLateLoad;
 
 /* ------------------------------------------------------------------ */
 /*  Setup                                                              */
 /* ------------------------------------------------------------------ */
+
+public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max)
+{
+	g_bLateLoad = late;
+	return APLRes_Success;
+}
 
 public void OnPluginStart()
 {
@@ -106,6 +114,10 @@ public void OnMapStart()
 {
 	PrecacheModel(GNOME_MODEL, true);
 	ResetBonus();
+
+	// Reloaded mid-map: round_start won't tell us which half this is.
+	g_bSecondHalf = g_bLateLoad && IsVersusLike() && view_as<bool>(GameRules_GetProp("m_bInSecondHalfOfRound"));
+	g_bLateLoad = false;
 
 	char map[64];
 	GetCurrentMap(map, sizeof(map));
@@ -147,7 +159,6 @@ public void OnMapEnd()
 
 public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
 {
-	EvaluateBonus(g_bSecondHalf);
 	RecordGnome();
 }
 
@@ -158,7 +169,7 @@ public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
 /**
  * Called when a Versus half ends. If the gnome is in the end saferoom (with
  * a living survivor), the team that was survivor this half gets the bonus.
- * Idempotent per half, so round_end and the score forward can both call it.
+ * Evaluated once per half.
  */
 void EvaluateBonus(bool secondHalf)
 {
@@ -179,23 +190,36 @@ void EvaluateBonus(bool secondHalf)
 		secondHalf ? "Team B" : "Team A", g_iBonus[idx]);
 }
 
-// Fired by left4dhooks when CTerrorGameRules::SetCampaignScores is called
-// (after the 2nd half). scoreA/scoreB are by reference; Plugin_Changed commits them.
-public Action L4D_OnSetCampaignScores(int &scoreA, int &scoreB)
+// Fired by left4dhooks when a Versus half ends, before the scores are calculated.
+public Action L4D2_OnEndVersusModeRound(bool countSurvivors)
 {
-	// Fallback in case this fires before round_end for the second half.
-	EvaluateBonus(true);
+	EvaluateBonus(g_bSecondHalf);
+	return Plugin_Continue;
+}
 
-	if (g_iBonus[0] == 0 && g_iBonus[1] == 0)
-		return Plugin_Continue;
+// Fired once per half, after the scores are calculated. Once both teams have
+// played, add the bonus to the campaign scores.
+//
+// Don't do this in L4D_OnSetCampaignScores: that only changes the scoreboard's
+// copy, which the game overwrites from the real scores (in the Versus director)
+// between halves and maps. L4D2_SetVersusCampaignScores writes both. The getter
+// reads the scoreboard's copy, which the game has just updated at this point.
+public void L4D2_OnEndVersusModeRound_Post()
+{
+	if (!g_bSecondHalf || g_bBonusApplied || (g_iBonus[0] == 0 && g_iBonus[1] == 0))
+		return;
+	g_bBonusApplied = true;
 
-	scoreA += g_iBonus[0];
-	scoreB += g_iBonus[1];
+	int scores[2];
+	L4D2_GetVersusCampaignScores(scores);
+	LogMessage("Applying gnome bonus. Team A: %d + %d, Team B: %d + %d",
+		scores[0], g_iBonus[0], scores[1], g_iBonus[1]);
+
+	scores[0] += g_iBonus[0];
+	scores[1] += g_iBonus[1];
+	L4D2_SetVersusCampaignScores(scores);
 
 	ShowMessage("\x04[Gnome]\x01 Applied gnome bonus - Team A: +%d, Team B: +%d", g_iBonus[0], g_iBonus[1]);
-
-	ResetBonus();
-	return Plugin_Changed;
 }
 
 void ResetBonus()
@@ -204,6 +228,7 @@ void ResetBonus()
 	g_bBonusEvaluated[1] = false;
 	g_iBonus[0] = 0;
 	g_iBonus[1] = 0;
+	g_bBonusApplied = false;
 }
 
 /** True if a gnome is in the END saferoom and a living survivor is there too. */
